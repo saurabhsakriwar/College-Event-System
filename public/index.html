@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>College Events - Assignment 3</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="dot" aria-hidden="true"></span> College Events</div>
+    <div id="session" class="session hidden">
+      <span id="who"></span>
+      <button id="signout" class="link-button" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. Login -->
+    <section id="login-view" class="card login">
+      <h1>Sign in</h1>
+      <p class="muted">College Event &amp; Registration Management System</p>
+
+      <form id="login-form" novalidate>
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="username" placeholder="you@college.edu" required />
+
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Your password" required />
+
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+
+      <p id="login-error" class="message error hidden" role="alert"></p>
+
+      <h2 class="demo-title">Demo accounts</h2>
+      <p class="muted small">Tap one to sign in straight away.</p>
+      <div id="demo-accounts" class="demo-list"></div>
+    </section>
+
+    <!-- 2. Student -->
+    <section id="student-view" class="hidden">
+      <div class="section-head">
+        <h1>Upcoming events</h1>
+        <button id="refresh-student" class="ghost" type="button">Refresh</button>
+      </div>
+      <p id="student-message" class="message hidden" role="status"></p>
+      <div id="event-list" class="grid"></div>
+
+      <h2 class="section-title">My registrations</h2>
+      <div id="my-list" class="grid"></div>
+    </section>
+
+    <!-- 3. Organizer / admin -->
+    <section id="organizer-view" class="hidden">
+      <div class="section-head">
+        <h1 id="organizer-title">My events</h1>
+        <button id="refresh-organizer" class="ghost" type="button">Refresh</button>
+      </div>
+      <p id="organizer-message" class="message hidden" role="status"></p>
+      <div id="organizer-list" class="grid"></div>
+
+      <div id="roster" class="hidden">
+        <h2 id="roster-title" class="section-title"></h2>
+        <input id="roster-search" type="search" placeholder="Search registered students by name or email" />
+        <p id="roster-count" class="muted small"></p>
+        <div id="roster-list" class="roster"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Assignment 3 &middot; College Event &amp; Registration Management System &middot;
+    <a href="/api/health">API health</a>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

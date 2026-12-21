@@ -74,7 +74,24 @@ Demo events: an **AI & ML Seminar**, a **Robotics Workshop that is already full*
 a **hackathon**, the **cultural fest**, **Startup Pitch Night**, a **past** sports meet and a
 **cancelled** photography walk — one of each case the brief asks for.
 
-## 3. Features (mapped to the brief)
+## 3. Web demo (the page at `/`)
+
+The API also serves a small web page, so the project can be shown without Postman. Open
+**http://localhost:4000/** (or the live URL) and sign in with one of the demo accounts above.
+
+* **Login screen** lists the demo accounts as buttons: tap one and you are signed in, no typing.
+* **As a student:** the upcoming events with venue, date, seats left and a Register button; your own
+  registrations below with a Cancel button. Full events, duplicates and closed deadlines are disabled on the
+  button and explained in a message if they still happen.
+* **As an organizer:** your events with registrations, seats taken and seats left, and a "View students"
+  panel with a search box that filters the registered students by name or email.
+* **As an admin:** the same event view, but across every event.
+* The footer links to `/api/health`.
+
+It is plain HTML, CSS and `fetch` in `public/` - no framework, no build step, no extra npm packages. It calls
+the same endpoints documented in section 6.
+
+## 4. Features (mapped to the brief)
 
 | Requirement | Where it is implemented |
 | --- | --- |
@@ -100,7 +117,7 @@ a **hackathon**, the **cultural fest**, **Startup Pitch Night**, a **past** spor
 | Validate dates and capacity | `src/utils/validate.js` + `CHECK` constraints in `schema.sql` |
 | Meaningful errors for bad ids, duplicates, full events | central error handler, `src/middleware/error.js` |
 
-## 4. Project structure
+## 5. Project structure
 
 ```
 college-event-system/
@@ -119,6 +136,7 @@ college-event-system/
 │   │   ├── auth.js            JWT verification + requireRole()
 │   │   └── error.js           404 handler + central error handler
 │   └── utils/                 ApiError, validators, password hashing
+├── public/                    the web demo: index.html, styles.css, app.js
 ├── tests/                     node:test + fetch test suite (40 tests)
 ├── docs/VIVA.md               Likely viva questions with answers
 ├── api.http                   VS Code / JetBrains REST Client collection
@@ -128,7 +146,7 @@ college-event-system/
 
 Request flow: `route -> authenticate -> requireRole -> controller -> model -> SQLite -> JSON`.
 
-## 5. API reference
+## 6. API reference
 
 Base URL: `http://localhost:4000/api`. Every endpoint except `register`, `login` and `health` needs:
 
@@ -156,7 +174,7 @@ Authorization: Bearer <token>
 | 16 | PATCH | `/users/:id/role` | admin | Change a role |
 | 17 | GET | `/health` | anyone | Health check |
 
-### 5.1 Auth
+### 6.1 Auth
 
 **POST /api/auth/register** — public sign-up. Always creates a `student`; a `role` field in the body is ignored.
 
@@ -181,7 +199,7 @@ Authorization: Bearer <token>
 
 **GET /api/auth/me** → `{ "user": { ... } }`
 
-### 5.2 Events
+### 6.2 Events
 
 **POST /api/events** (organizer or admin)
 
@@ -246,7 +264,7 @@ confirmed registrations, and the deadline must stay on or before the start time.
 **DELETE /api/events/:id** — cancels the event (soft delete). Its registrations are kept as a record;
 new registrations return `409 EVENT_CANCELLED`.
 
-### 5.3 Registrations
+### 6.3 Registrations
 
 **POST /api/events/:id/register** (student)
 
@@ -292,7 +310,7 @@ new registrations return `409 EVENT_CANCELLED`.
 **DELETE /api/registrations/:id** — a student cancels their own registration (before the event starts);
 the event's organizer or an admin can cancel any registration on that event.
 
-### 5.4 Organizer dashboard and admin
+### 6.4 Organizer dashboard and admin
 
 **GET /api/organizer/dashboard** (organizer: own events, admin: all events)
 
@@ -312,7 +330,7 @@ the event's organizer or an admin can cancel any registration on that event.
 **GET /api/users?role=student&search=rahul** · **POST /api/users** (`{ "name", "email", "password", "role" }`)
 · **PATCH /api/users/:id/role** (`{ "role": "organizer" }`) — admin only. An admin cannot change their own role.
 
-## 6. Validation and business rules
+## 7. Validation and business rules
 
 | Rule | Response |
 | --- | --- |
@@ -341,7 +359,7 @@ Error codes: `VALIDATION_ERROR`, `INVALID_JSON`, `UNAUTHORIZED`, `INVALID_CREDEN
 
 Status codes used: 200, 201, 400, 401, 403, 404, 409, 500.
 
-## 7. Database
+## 8. Database
 
 Three tables in `src/db/schema.sql`:
 
@@ -363,7 +381,7 @@ registrations(id, event_id -> events.id, student_id -> users.id,
 * Cancelling a registration keeps the row (`status = 'cancelled'`) instead of deleting it: the history
   stays, and a student who changes their mind is reactivated rather than duplicated.
 
-## 8. Tests
+## 9. Tests
 
 ```bash
 npm test
@@ -385,7 +403,7 @@ They cover:
 
 Run one file: `node --test tests/registrations.test.js`.
 
-## 9. Trying it by hand
+## 10. Trying it by hand
 
 `api.http` (VS Code "REST Client" or JetBrains HTTP client) and `postman_collection.json` contain every
 request in order. Log in first, then paste the token into the `@token` variable (Postman stores it
@@ -406,7 +424,7 @@ curl -s "http://localhost:4000/api/events?scope=upcoming" -H "Authorization: Bea
 curl -s http://localhost:4000/api/organizer/dashboard -H "Authorization: Bearer $TOKEN" | jq .summary
 ```
 
-## 10. Live deployment (Render + Neon)
+## 11. Live deployment (Render + Neon)
 
 The deployed copy runs on Render's free web service with a free Neon PostgreSQL database. Both are on the
 free tier and need no card.
@@ -419,13 +437,14 @@ free tier and need no card.
    - Start command: `npm start`
    - Environment variables: `DATABASE_URL` (the Neon string), `JWT_SECRET` (any long random string),
      `NODE_ENV=production`, `NODE_VERSION=22`
-3. Open the service URL: `https://<service>.onrender.com/api/health`.
+3. Open the service URL: the page at `https://<service>.onrender.com/` and the health check at
+   `https://<service>.onrender.com/api/health`.
 
 Free instances sleep after 15 minutes without traffic, so the first request after a quiet spell takes
 30-60 seconds. Anything registered while the instance sleeps stays in PostgreSQL; only the server process
 restarts.
 
-## 11. Design decisions worth knowing
+## 12. Design decisions worth knowing
 
 * **One data layer, two engines.** `src/db/index.js` exposes `all/get/run/tx` and picks PostgreSQL when
   `DATABASE_URL` is set, SQLite otherwise. Models write plain SQL with `?` placeholders, which are rewritten

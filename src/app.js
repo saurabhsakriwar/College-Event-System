@@ -1,3 +1,4 @@
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const config = require('./config');
@@ -24,7 +25,11 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString(), uptime_seconds: Math.round(process.uptime()) });
 });
 
+// The REST API.
 app.use('/api', routes);
+
+// The small demo UI (plain HTML/CSS/JS, no build step) at "/".
+app.use(express.static(path.join(__dirname, '..', 'public')));
 
 app.use(notFound);
 app.use(errorHandler);
