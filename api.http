@@ -1,0 +1,257 @@
+# College Event & Registration Management System - request collection
+# Works with the VS Code "REST Client" extension or the JetBrains HTTP client.
+# Start the server first: npm start
+#
+# 1. Run "Login - student", "Login - organizer", "Login - admin" and copy each
+#    token into the variables below.
+# 2. Then run any request in order.
+
+@baseUrl = http://localhost:4000/api
+@studentToken = PASTE_STUDENT_TOKEN_HERE
+@organizerToken = PASTE_ORGANIZER_TOKEN_HERE
+@adminToken = PASTE_ADMIN_TOKEN_HERE
+
+### Health check (no token)
+GET {{baseUrl}}/health
+
+### ------------------------------------------------------------------
+### AUTH
+### ------------------------------------------------------------------
+
+### Register (public sign-up, always creates a STUDENT)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Neha Gupta",
+  "email": "neha@college.edu",
+  "password": "Secret@123"
+}
+
+### Login - student
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "student@college.edu",
+  "password": "Student@123"
+}
+
+### Login - organizer
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "organizer@college.edu",
+  "password": "Organizer@123"
+}
+
+### Login - admin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@college.edu",
+  "password": "Admin@123"
+}
+
+### Who am I
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{studentToken}}
+
+### ------------------------------------------------------------------
+### EVENTS
+### ------------------------------------------------------------------
+
+### Create an event (organizer)
+POST {{baseUrl}}/events
+Authorization: Bearer {{organizerToken}}
+Content-Type: application/json
+
+{
+  "title": "Cloud Computing Bootcamp",
+  "description": "Hands-on session on deploying a Node.js app to the cloud.",
+  "category": "workshop",
+  "venue": "Seminar Hall 2",
+  "starts_at": "2026-12-30T10:00:00Z",
+  "registration_deadline": "2026-12-27T18:00:00Z",
+  "capacity": 40
+}
+
+### Create an event with a bad payload (400, see error.field)
+POST {{baseUrl}}/events
+Authorization: Bearer {{organizerToken}}
+Content-Type: application/json
+
+{
+  "title": "",
+  "venue": "Hall",
+  "starts_at": "2026-12-30T10:00:00Z",
+  "registration_deadline": "2026-12-27T18:00:00Z",
+  "capacity": 0
+}
+
+### Create an event as a student (403)
+POST {{baseUrl}}/events
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{
+  "title": "Should Not Work",
+  "venue": "Hall",
+  "starts_at": "2026-12-30T10:00:00Z",
+  "registration_deadline": "2026-12-27T18:00:00Z",
+  "capacity": 10
+}
+
+### List all events (paged)
+GET {{baseUrl}}/events?page=1&limit=10
+Authorization: Bearer {{studentToken}}
+
+### List upcoming events
+GET {{baseUrl}}/events?scope=upcoming
+Authorization: Bearer {{studentToken}}
+
+### List past events
+GET {{baseUrl}}/events?scope=past
+Authorization: Bearer {{studentToken}}
+
+### Search by title
+GET {{baseUrl}}/events?search=Robotics
+Authorization: Bearer {{studentToken}}
+
+### Filter by category
+GET {{baseUrl}}/events?category=cultural
+Authorization: Bearer {{studentToken}}
+
+### Filter by date (change to a date you have an event on)
+GET {{baseUrl}}/events?date=2026-12-26
+Authorization: Bearer {{studentToken}}
+
+### My events only (organizer)
+GET {{baseUrl}}/events?mine=true
+Authorization: Bearer {{organizerToken}}
+
+### One event (id 1 = AI & ML Seminar in the demo data)
+GET {{baseUrl}}/events/1
+Authorization: Bearer {{studentToken}}
+
+### Event that does not exist (404)
+GET {{baseUrl}}/events/999999
+Authorization: Bearer {{studentToken}}
+
+### Update an event (owner organizer)
+PUT {{baseUrl}}/events/1
+Authorization: Bearer {{organizerToken}}
+Content-Type: application/json
+
+{
+  "venue": "Seminar Hall 2, Block A",
+  "capacity": 80
+}
+
+### Try to lower capacity below the confirmed registrations (400)
+PUT {{baseUrl}}/events/1
+Authorization: Bearer {{organizerToken}}
+Content-Type: application/json
+
+{
+  "capacity": 1
+}
+
+### Cancel an event
+DELETE {{baseUrl}}/events/5
+Authorization: Bearer {{organizerToken}}
+
+### Cancel it again (409 ALREADY_CANCELLED)
+DELETE {{baseUrl}}/events/5
+Authorization: Bearer {{organizerToken}}
+
+### ------------------------------------------------------------------
+### REGISTRATIONS
+### ------------------------------------------------------------------
+
+### Register for an event (student)
+POST {{baseUrl}}/events/4/register
+Authorization: Bearer {{studentToken}}
+
+### Register twice (409 ALREADY_REGISTERED)
+POST {{baseUrl}}/events/4/register
+Authorization: Bearer {{studentToken}}
+
+### Register for the full Robotics Workshop (409 EVENT_FULL)
+POST {{baseUrl}}/events/2/register
+Authorization: Bearer {{studentToken}}
+
+### My registrations
+GET {{baseUrl}}/registrations/my
+Authorization: Bearer {{studentToken}}
+
+### My cancelled registrations
+GET {{baseUrl}}/registrations/my?status=cancelled
+Authorization: Bearer {{studentToken}}
+
+### Registered students of an event (organizer)
+GET {{baseUrl}}/events/1/registrations
+Authorization: Bearer {{organizerToken}}
+
+### Search registered students by name or email
+GET {{baseUrl}}/events/1/registrations?search=Aisha
+Authorization: Bearer {{organizerToken}}
+
+### A student tries to read the list (403)
+GET {{baseUrl}}/events/1/registrations
+Authorization: Bearer {{studentToken}}
+
+### Cancel my registration
+DELETE {{baseUrl}}/registrations/1
+Authorization: Bearer {{studentToken}}
+
+### ------------------------------------------------------------------
+### ORGANIZER DASHBOARD
+### ------------------------------------------------------------------
+
+### Dashboard for the organizer
+GET {{baseUrl}}/organizer/dashboard
+Authorization: Bearer {{organizerToken}}
+
+### Dashboard as admin (all events)
+GET {{baseUrl}}/organizer/dashboard
+Authorization: Bearer {{adminToken}}
+
+### ------------------------------------------------------------------
+### ADMIN
+### ------------------------------------------------------------------
+
+### List users
+GET {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
+
+### List students only
+GET {{baseUrl}}/users?role=student
+Authorization: Bearer {{adminToken}}
+
+### Create an organizer account
+POST {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Vikram Singh",
+  "email": "vikram@college.edu",
+  "password": "Organizer@123",
+  "role": "organizer"
+}
+
+### Change a user's role
+PATCH {{baseUrl}}/users/5/role
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "role": "organizer"
+}
+
+### A non-admin tries the admin area (403)
+GET {{baseUrl}}/users
+Authorization: Bearer {{organizerToken}}
