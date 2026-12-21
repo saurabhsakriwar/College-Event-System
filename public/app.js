@@ -169,9 +169,10 @@ function eventCard(event, registrationStatus) {
   }
   card.appendChild(meta);
 
+  const cancelled = event.status === 'cancelled';
   const badge = document.createElement('span');
-  badge.className = `badge ${event.is_full ? 'full' : ''}`;
-  badge.textContent = event.is_full ? 'full' : event.category;
+  badge.className = `badge ${cancelled ? 'cancelled' : event.is_full ? 'full' : ''}`;
+  badge.textContent = cancelled ? 'cancelled' : event.is_full ? 'full' : event.category;
   card.appendChild(badge);
 
   const foot = document.createElement('div');
@@ -189,7 +190,10 @@ function eventCard(event, registrationStatus) {
   button.type = 'button';
   button.className = 'action';
 
-  if (registrationStatus === 'confirmed') {
+  if (cancelled) {
+    button.textContent = 'Cancelled';
+    button.disabled = true;
+  } else if (registrationStatus === 'confirmed') {
     button.textContent = 'Registered';
     button.disabled = true;
   } else if (event.is_full) {

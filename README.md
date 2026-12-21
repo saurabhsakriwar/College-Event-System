@@ -9,6 +9,9 @@ install for local work.
 
 ---
 
+Live demo: **https://college-event-system-nwsu.onrender.com/** (Render free tier, so the first request after a
+quiet spell takes 30-60 seconds to wake up).
+
 ## 1. Run it (two commands)
 
 ```bash
