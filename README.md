@@ -3,8 +3,9 @@
 Assignment 3 — a REST API where students find and register for college events, organizers create and run
 them, and an admin manages accounts.
 
-Built with **Node.js + Express 5**, **SQLite** (embedded, no separate server), **JWT** authentication and
-**bcrypt** password hashing. No paid services, no Docker, no external database.
+Built with **Node.js + Express 5**, **SQLite** locally or **PostgreSQL** when `DATABASE_URL` is set,
+**JWT** authentication and **bcrypt** password hashing. No paid services, no Docker, no database server to
+install for local work.
 
 ---
 
@@ -37,12 +38,24 @@ Other commands:
 | --- | --- |
 | `npm start` | Starts the API on port 4000 |
 | `npm run dev` | Same, but restarts on file changes (Node 18.11+) |
-| `npm test` | Runs the automated test suite (40 tests) |
+| `npm test` | Runs the automated test suite (40 tests) on whichever database is configured |
 | `npm run seed` | Loads demo data if the database is empty |
 | `npm run seed -- --force` | Wipes everything and reloads the demo data |
 
 Requirements: **Node.js 18.17 or newer** (`node -v`). Tested on Node 22. Port and other settings can be
 changed by copying `.env.example` to `.env`.
+
+The app picks its database from the environment:
+
+| Environment | Database |
+| --- | --- |
+| no `DATABASE_URL` | SQLite file at `data/app.db` (default, zero setup) |
+| `DATABASE_URL` set | PostgreSQL, e.g. `postgresql://user:pass@host/db?sslmode=require` |
+
+```bash
+# same app, same endpoints, on PostgreSQL
+DATABASE_URL='postgresql://user:pass@host/db?sslmode=require' npm start
+```
 
 > If `npm install` fails while building `better-sqlite3`, your Node version is newer than the prebuilt
 > binaries. Install Node 20 or 22 LTS (`nvm install 22 && nvm use 22`) and run `npm install` again.
@@ -357,7 +370,9 @@ npm test
 ```
 
 40 tests with Node's built-in test runner (`node:test`) against a real HTTP server and a throwaway
-database — no extra dependencies. They cover:
+database — no extra dependencies. By default they use a temporary SQLite file; set `DATABASE_URL` and they
+run the same suite against PostgreSQL (use `--test-concurrency=1`, because each file reseeds the database).
+They cover:
 
 * **Auth** (9): sign-up, role escalation blocked, duplicate email, validation, login, wrong password,
   protected routes, `/me`, 404 for unknown routes.
@@ -391,16 +406,40 @@ curl -s "http://localhost:4000/api/events?scope=upcoming" -H "Authorization: Bea
 curl -s http://localhost:4000/api/organizer/dashboard -H "Authorization: Bearer $TOKEN" | jq .summary
 ```
 
-## 10. Design decisions worth knowing
+## 10. Live deployment (Render + Neon)
 
-* **SQLite through `better-sqlite3`.** The assignment only needs one machine and a small dataset. SQLite is
-  a real SQL database with foreign keys and constraints, and it needs no server to install. Swapping in
-  MySQL/Postgres later means changing `src/db/index.js` and the SQL dialect in `src/models/`.
+The deployed copy runs on Render's free web service with a free Neon PostgreSQL database. Both are on the
+free tier and need no card.
+
+1. **Database:** create a project on [console.neon.tech](https://console.neon.tech) and copy the connection
+   string (pooled or direct, `?sslmode=require`). The app creates its tables and seeds the demo data on the
+   first start, so there is no separate migration step.
+2. **Web service:** on [render.com](https://render.com) create a **Web Service** from this GitHub repo.
+   - Build command: `npm install`
+   - Start command: `npm start`
+   - Environment variables: `DATABASE_URL` (the Neon string), `JWT_SECRET` (any long random string),
+     `NODE_ENV=production`, `NODE_VERSION=22`
+3. Open the service URL: `https://<service>.onrender.com/api/health`.
+
+Free instances sleep after 15 minutes without traffic, so the first request after a quiet spell takes
+30-60 seconds. Anything registered while the instance sleeps stays in PostgreSQL; only the server process
+restarts.
+
+## 11. Design decisions worth knowing
+
+* **One data layer, two engines.** `src/db/index.js` exposes `all/get/run/tx` and picks PostgreSQL when
+  `DATABASE_URL` is set, SQLite otherwise. Models write plain SQL with `?` placeholders, which are rewritten
+  to `$1, $2, ...` for PostgreSQL, so the same query text runs on both. The schema lives in two files,
+  `src/db/schema.sql` (SQLite) and `src/db/schema.pg.sql` (PostgreSQL). That is why the assignment still
+  runs on a laptop with no setup while the live demo uses a real server database.
+* **Why SQLite locally.** The assignment only needs one machine and a small dataset. SQLite is a real SQL
+  database with foreign keys and constraints, and it needs no server to install.
 * **`bcryptjs` instead of `bcrypt`.** Same bcrypt algorithm, written in plain JavaScript, so `npm install`
   never needs a C++ compiler on Windows. The hash format is identical.
 * **JWT with the role inside, but the user re-read from the database on every request.** The token stays
   small and stateless, yet a role change or a deleted account takes effect immediately.
 * **Seat counting inside a transaction.** Checking "is there a seat?" and inserting the registration are
-  one atomic step, so the last seat cannot be given away twice.
+  one atomic step. On PostgreSQL the event row is locked with `SELECT ... FOR UPDATE` for that transaction;
+  SQLite serialises the write with `BEGIN IMMEDIATE`. Either way the last seat cannot be given away twice.
 * **Soft cancel for events and registrations.** Nothing is silently destroyed; the API can always explain
   what happened to a registration.

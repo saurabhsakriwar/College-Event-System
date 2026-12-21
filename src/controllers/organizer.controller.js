@@ -8,7 +8,7 @@ const Event = require('../models/event.model');
  */
 async function dashboard(req, res) {
   const organizerId = req.user.role === 'admin' ? null : req.user.id;
-  const data = Event.dashboard({ organizerId });
+  const data = await Event.dashboard({ organizerId });
   res.json({ scope: organizerId ? 'my_events' : 'all_events', ...data });
 }
 

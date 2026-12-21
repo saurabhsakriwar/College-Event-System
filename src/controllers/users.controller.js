@@ -9,7 +9,7 @@ const ROLES = ['student', 'organizer', 'admin'];
 async function list(req, res) {
   const role = V.optionalEnum(req.query.role, 'role', ROLES);
   const search = V.optionalString(req.query.search, 'search', { max: 100 });
-  const users = User.list({ role, search }).map(User.toPublic);
+  const users = (await User.list({ role, search })).map(User.toPublic);
   res.json({ count: users.length, users });
 }
 
@@ -25,11 +25,11 @@ async function create(req, res) {
   const plainPassword = V.requirePassword(body.password);
   const role = V.requireEnum(body.role, 'role', ROLES, { fallback: 'student' });
 
-  if (User.findByEmail(email)) {
+  if (await User.findByEmail(email)) {
     throw ApiError.conflict('An account with this email already exists.', 'EMAIL_TAKEN');
   }
 
-  const user = User.create({
+  const user = await User.create({
     name,
     email,
     password_hash: await password.hash(plainPassword),
@@ -46,10 +46,10 @@ async function updateRole(req, res) {
   if (userId === req.user.id) {
     throw ApiError.badRequest('You cannot change your own role.', 'role');
   }
-  const user = User.findById(userId);
+  const user = await User.findById(userId);
   if (!user) throw ApiError.notFound(`User ${userId} was not found.`, 'USER_NOT_FOUND');
 
-  const updated = User.updateRole(userId, role);
+  const updated = await User.updateRole(userId, role);
   res.json({ message: `Role updated to ${role}.`, user: User.toPublic(updated) });
 }
 

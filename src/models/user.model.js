@@ -1,27 +1,22 @@
 const db = require('../db');
 
-const INSERT = db.prepare(
-  'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)'
-);
-const SELECT_BY_ID = db.prepare('SELECT * FROM users WHERE id = ?');
-const SELECT_BY_EMAIL = db.prepare('SELECT * FROM users WHERE email = ?');
-const UPDATE_ROLE = db.prepare('UPDATE users SET role = ? WHERE id = ?');
-const COUNT_ALL = db.prepare('SELECT COUNT(*) AS count FROM users');
-
-function create({ name, email, password_hash, role = 'student' }) {
-  const info = INSERT.run(name, email, password_hash, role);
-  return findById(Number(info.lastInsertRowid));
+async function create({ name, email, password_hash, role = 'student' }) {
+  const inserted = await db.get(
+    'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?) RETURNING id',
+    [name, email, password_hash, role]
+  );
+  return findById(inserted.id);
 }
 
-function findById(id) {
-  return SELECT_BY_ID.get(id) || null;
+async function findById(id) {
+  return db.get('SELECT * FROM users WHERE id = ?', [id]);
 }
 
-function findByEmail(email) {
-  return SELECT_BY_EMAIL.get(String(email).trim().toLowerCase()) || null;
+async function findByEmail(email) {
+  return db.get('SELECT * FROM users WHERE email = ?', [String(email).trim().toLowerCase()]);
 }
 
-function list({ role = null, search = null } = {}) {
+async function list({ role = null, search = null } = {}) {
   const where = [];
   const params = [];
   if (role) {
@@ -29,22 +24,21 @@ function list({ role = null, search = null } = {}) {
     params.push(role);
   }
   if (search) {
-    where.push('(name LIKE ? OR email LIKE ?)');
+    where.push('(LOWER(name) LIKE LOWER(?) OR LOWER(email) LIKE LOWER(?))');
     params.push(`%${search}%`, `%${search}%`);
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  return db
-    .prepare(`SELECT * FROM users ${whereSql} ORDER BY id ASC`)
-    .all(...params);
+  return db.all(`SELECT * FROM users ${whereSql} ORDER BY id ASC`, params);
 }
 
-function updateRole(id, role) {
-  UPDATE_ROLE.run(role, id);
+async function updateRole(id, role) {
+  await db.run('UPDATE users SET role = ? WHERE id = ?', [role, id]);
   return findById(id);
 }
 
-function count() {
-  return COUNT_ALL.get().count;
+async function count() {
+  const row = await db.get('SELECT COUNT(*) AS count FROM users');
+  return Number(row.count);
 }
 
 /** Never send password_hash to a client. */

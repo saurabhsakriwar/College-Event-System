@@ -39,42 +39,45 @@ function toApi(row) {
   };
 }
 
-function findById(id) {
-  return db.prepare(`${SELECT_REGISTRATION} WHERE r.id = ?`).get(id) || null;
+async function findById(id, exec = null) {
+  return db.get(`${SELECT_REGISTRATION} WHERE r.id = ?`, [id], exec);
 }
 
-function findByEventAndStudent(eventId, studentId) {
-  return db
-    .prepare('SELECT * FROM registrations WHERE event_id = ? AND student_id = ?')
-    .get(eventId, studentId) || null;
+async function findByEventAndStudent(eventId, studentId, exec = null) {
+  return db.get('SELECT * FROM registrations WHERE event_id = ? AND student_id = ?', [eventId, studentId], exec);
 }
 
-function countConfirmed(eventId) {
-  return db
-    .prepare("SELECT COUNT(*) AS count FROM registrations WHERE event_id = ? AND status = 'confirmed'")
-    .get(eventId).count;
+async function countConfirmed(eventId, exec = null) {
+  const row = await db.get(
+    "SELECT COUNT(*) AS count FROM registrations WHERE event_id = ? AND status = 'confirmed'",
+    [eventId],
+    exec
+  );
+  return Number(row.count);
 }
 
-function create(eventId, studentId) {
-  const info = db
-    .prepare("INSERT INTO registrations (event_id, student_id, status) VALUES (?, ?, 'confirmed')")
-    .run(eventId, studentId);
-  return findById(Number(info.lastInsertRowid));
+async function create(eventId, studentId, exec = null) {
+  const inserted = await db.get(
+    "INSERT INTO registrations (event_id, student_id, status) VALUES (?, ?, 'confirmed') RETURNING id",
+    [eventId, studentId],
+    exec
+  );
+  return findById(inserted.id, exec);
 }
 
 /** A student who cancelled earlier can register again: the old row is reactivated. */
-function reactivate(id) {
-  db.prepare("UPDATE registrations SET status = 'confirmed', cancelled_at = NULL WHERE id = ?").run(id);
-  return findById(id);
+async function reactivate(id, exec = null) {
+  await db.run("UPDATE registrations SET status = 'confirmed', cancelled_at = NULL WHERE id = ?", [id], exec);
+  return findById(id, exec);
 }
 
-function cancel(id) {
-  db.prepare("UPDATE registrations SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ?").run(id);
+async function cancel(id) {
+  await db.run("UPDATE registrations SET status = 'cancelled', cancelled_at = CURRENT_TIMESTAMP WHERE id = ?", [id]);
   return findById(id);
 }
 
 /** Registrations of one event, optionally filtered by student name or email. */
-function listByEvent(eventId, { search = null, status = null } = {}) {
+async function listByEvent(eventId, { search = null, status = null } = {}) {
   const where = ['r.event_id = ?'];
   const params = [eventId];
   if (status) {
@@ -82,39 +85,39 @@ function listByEvent(eventId, { search = null, status = null } = {}) {
     params.push(status);
   }
   if (search) {
-    where.push('(u.name LIKE ? COLLATE NOCASE OR u.email LIKE ? COLLATE NOCASE)');
+    where.push('(LOWER(u.name) LIKE LOWER(?) OR LOWER(u.email) LIKE LOWER(?))');
     params.push(`%${search}%`, `%${search}%`);
   }
-  return db
-    .prepare(
-      `SELECT r.*, u.name AS student_name, u.email AS student_email
-         FROM registrations r
-         JOIN users u ON u.id = r.student_id
-        WHERE ${where.join(' AND ')}
-        ORDER BY r.created_at ASC, r.id ASC`
-    )
-    .all(...params)
-    .map((row) => ({
-      id: row.id,
-      status: row.status,
-      registered_at: row.created_at,
-      cancelled_at: row.cancelled_at,
-      student: { id: row.student_id, name: row.student_name, email: row.student_email },
-    }));
+  const rows = await db.all(
+    `SELECT r.*, u.name AS student_name, u.email AS student_email
+       FROM registrations r
+       JOIN users u ON u.id = r.student_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY r.created_at ASC, r.id ASC`,
+    params
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    status: row.status,
+    registered_at: row.created_at,
+    cancelled_at: row.cancelled_at,
+    student: { id: row.student_id, name: row.student_name, email: row.student_email },
+  }));
 }
 
-/** A student's own registrations, newest event first. */
-function listByStudent(studentId, { status = null } = {}) {
+/** A student's own registrations, soonest event first. */
+async function listByStudent(studentId, { status = null } = {}) {
   const where = ['r.student_id = ?'];
   const params = [studentId];
   if (status) {
     where.push('r.status = ?');
     params.push(status);
   }
-  return db
-    .prepare(`${SELECT_REGISTRATION} WHERE ${where.join(' AND ')} ORDER BY e.starts_at ASC`)
-    .all(...params)
-    .map(toApi);
+  const rows = await db.all(
+    `${SELECT_REGISTRATION} WHERE ${where.join(' AND ')} ORDER BY e.starts_at ASC`,
+    params
+  );
+  return rows.map(toApi);
 }
 
 module.exports = {

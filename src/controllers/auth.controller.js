@@ -23,11 +23,11 @@ async function register(req, res) {
   const email = V.requireEmail(body.email);
   const plainPassword = V.requirePassword(body.password);
 
-  if (User.findByEmail(email)) {
+  if (await User.findByEmail(email)) {
     throw ApiError.conflict('An account with this email already exists.', 'EMAIL_TAKEN');
   }
 
-  const user = User.create({
+  const user = await User.create({
     name,
     email,
     password_hash: await password.hash(plainPassword),
@@ -47,7 +47,7 @@ async function login(req, res) {
   const email = V.requireEmail(body.email);
   const plainPassword = V.requirePassword(body.password);
 
-  const user = User.findByEmail(email);
+  const user = await User.findByEmail(email);
   // Same message for "no such user" and "wrong password" so the API does not leak which emails exist.
   const ok = user ? await password.compare(plainPassword, user.password_hash) : false;
   if (!ok) {

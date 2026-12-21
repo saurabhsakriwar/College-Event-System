@@ -9,9 +9,9 @@ const CATEGORIES = ['technical', 'cultural', 'sports', 'workshop', 'seminar', 'g
  * Loads the event and checks that the caller may manage it.
  * Admin: any event. Organizer: only events they created.
  */
-function loadManageableEvent(req, rawEventId) {
+async function loadManageableEvent(req, rawEventId) {
   const eventId = V.parseId(rawEventId, 'eventId');
-  const event = Event.findRaw(eventId);
+  const event = await Event.findRaw(eventId);
   if (!event) {
     throw ApiError.notFound(`Event ${eventId} was not found.`, 'EVENT_NOT_FOUND');
   }
@@ -52,7 +52,7 @@ function readEventPayload(body) {
 /** POST /api/events (organizer, admin) */
 async function create(req, res) {
   const payload = readEventPayload(req.body || {});
-  const event = Event.create({ ...payload, organizer_id: req.user.id });
+  const event = await Event.create({ ...payload, organizer_id: req.user.id });
   res.status(201).json({ message: 'Event created.', event });
 }
 
@@ -68,7 +68,7 @@ async function list(req, res) {
   const limit = V.optionalInt(query.limit, 'limit', { min: 1, max: 100 }) || 10;
   const mine = String(query.mine || '').toLowerCase() === 'true';
 
-  const result = Event.list({
+  const result = await Event.list({
     scope,
     status,
     search,
@@ -93,14 +93,14 @@ async function list(req, res) {
 /** GET /api/events/:id - also tells a student whether they are registered. */
 async function getOne(req, res) {
   const eventId = V.parseId(req.params.eventId, 'eventId');
-  const event = Event.getById(eventId);
+  const event = await Event.getById(eventId);
   if (!event) {
     throw ApiError.notFound(`Event ${eventId} was not found.`, 'EVENT_NOT_FOUND');
   }
 
   let myRegistration = null;
   if (req.user.role === 'student') {
-    const registration = Registration.findByEventAndStudent(eventId, req.user.id);
+    const registration = await Registration.findByEventAndStudent(eventId, req.user.id);
     if (registration) {
       myRegistration = {
         id: registration.id,
@@ -115,7 +115,7 @@ async function getOne(req, res) {
 
 /** PUT /api/events/:id (owner organizer, admin) - partial update. */
 async function update(req, res) {
-  const existing = loadManageableEvent(req, req.params.eventId);
+  const existing = await loadManageableEvent(req, req.params.eventId);
   const body = req.body || {};
   const changes = {};
 
@@ -142,7 +142,7 @@ async function update(req, res) {
     throw ApiError.badRequest('starts_at must be in the future.', 'starts_at');
   }
   if (changes.capacity !== undefined) {
-    const confirmed = Registration.countConfirmed(existing.id);
+    const confirmed = await Registration.countConfirmed(existing.id);
     if (changes.capacity < confirmed) {
       throw ApiError.badRequest(
         `capacity cannot be lower than the ${confirmed} confirmed registration(s) already on this event.`,
@@ -151,17 +151,17 @@ async function update(req, res) {
     }
   }
 
-  const event = Event.update(existing.id, changes);
+  const event = await Event.update(existing.id, changes);
   res.json({ message: 'Event updated.', event });
 }
 
 /** DELETE /api/events/:id - cancels the event (soft delete, keeps the history). */
 async function cancel(req, res) {
-  const existing = loadManageableEvent(req, req.params.eventId);
+  const existing = await loadManageableEvent(req, req.params.eventId);
   if (existing.status === 'cancelled') {
     throw ApiError.conflict('This event is already cancelled.', 'ALREADY_CANCELLED');
   }
-  const event = Event.cancel(existing.id);
+  const event = await Event.cancel(existing.id);
   res.json({
     message: 'Event cancelled. No new registrations are accepted.',
     event,

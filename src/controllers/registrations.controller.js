@@ -13,12 +13,13 @@ const { ApiError } = require('../utils/errors');
  *  - the registration deadline must not be over -> 409 REGISTRATION_CLOSED
  *  - the student must not already be registered -> 409 ALREADY_REGISTERED
  *  - there must be a free seat                  -> 409 EVENT_FULL
- * The seat check and the insert run inside one transaction, so two students
- * cannot grab the last seat at the same moment.
+ * The seat check and the insert run inside one transaction. On PostgreSQL the
+ * event row is locked for that transaction, so two students cannot both take
+ * the last seat; SQLite serialises the writes instead.
  */
 async function registerForEvent(req, res) {
   const eventId = V.parseId(req.params.eventId, 'eventId');
-  const event = Event.getById(eventId);
+  const event = await Event.getById(eventId);
   if (!event) throw ApiError.notFound(`Event ${eventId} was not found.`, 'EVENT_NOT_FOUND');
 
   if (event.status === 'cancelled') {
@@ -36,21 +37,25 @@ async function registerForEvent(req, res) {
     throw ApiError.conflict('This event has already started.', 'EVENT_STARTED');
   }
 
-  const registration = db.transaction(() => {
-    const existing = Registration.findByEventAndStudent(eventId, req.user.id);
+  const registration = await db.tx(async (exec) => {
+    await db.lockEventRow(eventId, exec);
+    const existing = await Registration.findByEventAndStudent(eventId, req.user.id, exec);
     if (existing && existing.status === 'confirmed') {
       throw ApiError.conflict('You are already registered for this event.', 'ALREADY_REGISTERED');
     }
-    if (Registration.countConfirmed(eventId) >= event.capacity) {
+    const confirmed = await Registration.countConfirmed(eventId, exec);
+    if (confirmed >= event.capacity) {
       throw ApiError.conflict('This event is full.', 'EVENT_FULL');
     }
-    return existing ? Registration.reactivate(existing.id) : Registration.create(eventId, req.user.id);
-  })();
+    return existing
+      ? Registration.reactivate(existing.id, exec)
+      : Registration.create(eventId, req.user.id, exec);
+  });
 
-  const updated = Event.getById(eventId);
+  const updated = await Event.getById(eventId);
   res.status(201).json({
     message: 'Registered successfully.',
-    registration: Registration.toApi(Registration.findById(registration.id)),
+    registration: Registration.toApi(registration),
     event: {
       id: updated.id,
       title: updated.title,
@@ -65,14 +70,14 @@ async function registerForEvent(req, res) {
 /** GET /api/registrations/my?status=confirmed|cancelled (student: own rows only) */
 async function listMyRegistrations(req, res) {
   const status = V.optionalEnum(req.query.status, 'status', ['confirmed', 'cancelled']);
-  const registrations = Registration.listByStudent(req.user.id, { status });
+  const registrations = await Registration.listByStudent(req.user.id, { status });
   res.json({ count: registrations.length, registrations });
 }
 
 /** GET /api/events/:id/registrations?search=&status= (owner organizer, admin) */
 async function listEventRegistrations(req, res) {
   const eventId = V.parseId(req.params.eventId, 'eventId');
-  const event = Event.getById(eventId);
+  const event = await Event.getById(eventId);
   if (!event) throw ApiError.notFound(`Event ${eventId} was not found.`, 'EVENT_NOT_FOUND');
 
   if (req.user.role !== 'admin' && event.organizer.id !== req.user.id) {
@@ -81,7 +86,7 @@ async function listEventRegistrations(req, res) {
 
   const search = V.optionalString(req.query.search, 'search', { max: 100 });
   const status = V.optionalEnum(req.query.status, 'status', ['confirmed', 'cancelled']);
-  const registrations = Registration.listByEvent(eventId, { search, status });
+  const registrations = await Registration.listByEvent(eventId, { search, status });
 
   res.json({
     event: {
@@ -106,7 +111,7 @@ async function listEventRegistrations(req, res) {
  */
 async function cancelRegistration(req, res) {
   const registrationId = V.parseId(req.params.registrationId, 'registrationId');
-  const registration = Registration.findById(registrationId);
+  const registration = await Registration.findById(registrationId);
   if (!registration) {
     throw ApiError.notFound(`Registration ${registrationId} was not found.`, 'REGISTRATION_NOT_FOUND');
   }
@@ -130,7 +135,7 @@ async function cancelRegistration(req, res) {
     );
   }
 
-  const cancelled = Registration.cancel(registrationId);
+  const cancelled = await Registration.cancel(registrationId);
   res.json({
     message: 'Registration cancelled.',
     registration: Registration.toApi(cancelled),

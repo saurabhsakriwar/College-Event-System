@@ -15,7 +15,7 @@ function readBearerToken(req) {
  * Verifies the JWT, loads the user from the database (so a deleted user or a changed
  * role takes effect immediately) and attaches it as req.user.
  */
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   try {
     const token = readBearerToken(req);
     if (!token) {
@@ -30,7 +30,7 @@ function authenticate(req, res, next) {
       throw ApiError.unauthorized('Invalid token.');
     }
 
-    const user = User.findById(Number(payload.sub));
+    const user = await User.findById(Number(payload.sub));
     if (!user) throw ApiError.unauthorized('The account for this token no longer exists.');
 
     req.user = user;

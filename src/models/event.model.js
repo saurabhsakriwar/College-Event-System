@@ -16,7 +16,7 @@ const SELECT_EVENT = `
 
 function toApi(row) {
   if (!row) return null;
-  const registered = row.registered_count || 0;
+  const registered = Number(row.registered_count || 0);
   return {
     id: row.id,
     title: row.title,
@@ -40,15 +40,20 @@ function toApi(row) {
   };
 }
 
-function getById(id) {
-  return toApi(db.prepare(`${SELECT_EVENT} WHERE e.id = ?`).get(id));
+async function getById(id) {
+  return toApi(await db.get(`${SELECT_EVENT} WHERE e.id = ?`, [id]));
+}
+
+/** SQL that matches one calendar day, in UTC, on either engine. */
+function sameDaySql(column) {
+  return db.dialect === 'pg' ? `(${column} AT TIME ZONE 'UTC')::date = ?::date` : `date(${column}) = ?`;
 }
 
 /**
  * Filters: scope (upcoming | past | all), status (published | cancelled | all),
  * free-text search, category, a single calendar date, organizer, plus pagination.
  */
-function list({ scope = 'all', status = 'all', search = null, category = null, date = null, organizerId = null, page = 1, limit = 10 } = {}) {
+async function list({ scope = 'all', status = 'all', search = null, category = null, date = null, organizerId = null, page = 1, limit = 10 } = {}) {
   const where = [];
   const params = [];
   const nowIso = new Date().toISOString();
@@ -66,7 +71,7 @@ function list({ scope = 'all', status = 'all', search = null, category = null, d
     params.push(status);
   }
   if (category) {
-    where.push('e.category = ? COLLATE NOCASE');
+    where.push('LOWER(e.category) = LOWER(?)');
     params.push(category);
   }
   if (organizerId) {
@@ -74,25 +79,27 @@ function list({ scope = 'all', status = 'all', search = null, category = null, d
     params.push(organizerId);
   }
   if (date) {
-    where.push('date(e.starts_at) = ?');
+    where.push(sameDaySql('e.starts_at'));
     params.push(date);
   }
   if (search) {
-    where.push(`(e.title LIKE ? COLLATE NOCASE
-                 OR e.description LIKE ? COLLATE NOCASE
-                 OR e.category LIKE ? COLLATE NOCASE
-                 OR e.venue LIKE ? COLLATE NOCASE)`);
+    where.push(`(LOWER(e.title) LIKE LOWER(?)
+                 OR LOWER(e.description) LIKE LOWER(?)
+                 OR LOWER(e.category) LIKE LOWER(?)
+                 OR LOWER(e.venue) LIKE LOWER(?))`);
     const like = `%${search}%`;
     params.push(like, like, like, like);
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const total = db.prepare(`SELECT COUNT(*) AS count FROM events e ${whereSql}`).get(...params).count;
+  const totalRow = await db.get(`SELECT COUNT(*) AS count FROM events e ${whereSql}`, params);
   const offset = (page - 1) * limit;
-  const rows = db
-    .prepare(`${SELECT_EVENT} ${whereSql} ORDER BY e.starts_at ASC, e.id ASC LIMIT ? OFFSET ?`)
-    .all(...params, limit, offset);
+  const rows = await db.all(
+    `${SELECT_EVENT} ${whereSql} ORDER BY e.starts_at ASC, e.id ASC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
 
+  const total = Number(totalRow.count);
   return {
     events: rows.map(toApi),
     total,
@@ -102,19 +109,19 @@ function list({ scope = 'all', status = 'all', search = null, category = null, d
   };
 }
 
-function create({ organizer_id, title, description, category, venue, starts_at, registration_deadline, capacity }) {
-  const info = db
-    .prepare(
-      `INSERT INTO events
-         (organizer_id, title, description, category, venue, starts_at, registration_deadline, capacity)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(organizer_id, title, description, category, venue, starts_at, registration_deadline, capacity);
-  return getById(Number(info.lastInsertRowid));
+async function create({ organizer_id, title, description, category, venue, starts_at, registration_deadline, capacity }) {
+  const inserted = await db.get(
+    `INSERT INTO events
+       (organizer_id, title, description, category, venue, starts_at, registration_deadline, capacity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     RETURNING id`,
+    [organizer_id, title, description, category, venue, starts_at, registration_deadline, capacity]
+  );
+  return getById(inserted.id);
 }
 
 /** Partial update: only the columns present in `changes` are written. */
-function update(id, changes) {
+async function update(id, changes) {
   const allowed = ['title', 'description', 'category', 'venue', 'starts_at', 'registration_deadline', 'capacity', 'status'];
   const sets = [];
   const params = [];
@@ -125,57 +132,60 @@ function update(id, changes) {
     }
   }
   if (sets.length === 0) return getById(id);
-  sets.push("updated_at = datetime('now')");
+  sets.push('updated_at = CURRENT_TIMESTAMP');
   params.push(id);
-  db.prepare(`UPDATE events SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+  await db.run(`UPDATE events SET ${sets.join(', ')} WHERE id = ?`, params);
   return getById(id);
 }
 
-function cancel(id) {
-  db.prepare("UPDATE events SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?").run(id);
+async function cancel(id) {
+  await db.run("UPDATE events SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [id]);
   return getById(id);
 }
 
 /** Raw row (without the joined organizer) for ownership checks. */
-function findRaw(id) {
-  return db.prepare('SELECT * FROM events WHERE id = ?').get(id) || null;
+async function findRaw(id) {
+  return db.get('SELECT * FROM events WHERE id = ?', [id]);
 }
 
 /**
  * Organizer dashboard: every event with its registration totals, seats left and
  * a fill percentage. Admin sees all events, an organizer sees only their own.
  */
-function dashboard({ organizerId = null } = {}) {
+async function dashboard({ organizerId = null } = {}) {
   const where = organizerId ? 'WHERE e.organizer_id = ?' : '';
   const params = organizerId ? [organizerId] : [];
-  const rows = db
-    .prepare(
-      `SELECT e.id, e.title, e.category, e.venue, e.starts_at, e.registration_deadline,
-              e.capacity, e.status,
-              COUNT(r.id) AS registered_count
-         FROM events e
-         LEFT JOIN registrations r ON r.event_id = e.id AND r.status = 'confirmed'
-         ${where}
-         GROUP BY e.id
-         ORDER BY e.starts_at ASC`
-    )
-    .all(...params);
+  const rows = await db.all(
+    `SELECT e.id, e.title, e.category, e.venue, e.starts_at, e.registration_deadline,
+            e.capacity, e.status,
+            COUNT(r.id) AS registered_count
+       FROM events e
+       LEFT JOIN registrations r ON r.event_id = e.id AND r.status = 'confirmed'
+       ${where}
+       GROUP BY e.id, e.title, e.category, e.venue, e.starts_at, e.registration_deadline, e.capacity, e.status
+       ORDER BY e.starts_at ASC`,
+    params
+  );
 
   const nowIso = new Date().toISOString();
-  const events = rows.map((row) => ({
-    id: row.id,
-    title: row.title,
-    category: row.category,
-    venue: row.venue,
-    starts_at: row.starts_at,
-    registration_deadline: row.registration_deadline,
-    capacity: row.capacity,
-    registered_count: row.registered_count,
-    available_seats: Math.max(row.capacity - row.registered_count, 0),
-    fill_rate: row.capacity === 0 ? 0 : Math.round((row.registered_count / row.capacity) * 1000) / 10,
-    status: row.status,
-    timing: row.starts_at >= nowIso ? 'upcoming' : 'past',
-  }));
+  const events = rows.map((row) => {
+    const registered = Number(row.registered_count);
+    const startsAt = row.starts_at instanceof Date ? row.starts_at.toISOString() : row.starts_at;
+    return {
+      id: row.id,
+      title: row.title,
+      category: row.category,
+      venue: row.venue,
+      starts_at: startsAt,
+      registration_deadline: row.registration_deadline,
+      capacity: row.capacity,
+      registered_count: registered,
+      available_seats: Math.max(row.capacity - registered, 0),
+      fill_rate: row.capacity === 0 ? 0 : Math.round((registered / row.capacity) * 1000) / 10,
+      status: row.status,
+      timing: startsAt >= nowIso ? 'upcoming' : 'past',
+    };
+  });
 
   const summary = events.reduce(
     (acc, event) => {
@@ -193,4 +203,4 @@ function dashboard({ organizerId = null } = {}) {
   return { summary, events };
 }
 
-module.exports = { getById, list, create, update, cancel, findRaw, dashboard, toApi };
+module.exports = { getById, list, create, update, cancel, findRaw, dashboard, toApi, sameDaySql };

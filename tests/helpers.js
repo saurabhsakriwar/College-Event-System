@@ -21,7 +21,8 @@ let server = null;
 let baseUrl = null;
 
 async function startTestServer() {
-  seed({ force: true });
+  await db.ready;
+  await seed({ force: true });
   server = app.listen(0);
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -33,7 +34,7 @@ async function stopTestServer() {
     await new Promise((resolve) => server.close(resolve));
     server = null;
   }
-  db.close();
+  await db.close();
   for (const suffix of ['', '-wal', '-shm']) {
     try {
       fs.unlinkSync(process.env.DB_FILE + suffix);

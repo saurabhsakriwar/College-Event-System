@@ -1,7 +1,5 @@
 const bcrypt = require('bcryptjs');
 const db = require('./index');
-const Event = require('../models/event.model');
-const Registration = require('../models/registration.model');
 const { SALT_ROUNDS } = require('../utils/password');
 
 /**
@@ -98,47 +96,64 @@ const DEMO_REGISTRATIONS = [
   { event: 'Photography Walk - Campus Edition', students: ['aisha@college.edu'] },
 ];
 
-function seed({ force = false } = {}) {
-  const existingUsers = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
-  if (existingUsers > 0 && !force) {
+async function seed({ force = false } = {}) {
+  await db.ready;
+
+  const existing = await db.get('SELECT COUNT(*) AS count FROM users');
+  if (Number(existing.count) > 0 && !force) {
     return { seeded: false, reason: 'The database already has data. Use "npm run seed -- --force" to reset it.' };
   }
 
-  const run = db.transaction(() => {
+  return db.tx(async (exec) => {
     if (force) {
-      db.exec('DELETE FROM registrations; DELETE FROM events; DELETE FROM users;');
+      await db.run('DELETE FROM registrations', [], exec);
+      await db.run('DELETE FROM events', [], exec);
+      await db.run('DELETE FROM users', [], exec);
     }
 
     const userIds = new Map();
     for (const user of DEMO_USERS) {
-      const info = db
-        .prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)')
-        .run(user.name, user.email, bcrypt.hashSync(user.password, SALT_ROUNDS), user.role);
-      userIds.set(user.email, Number(info.lastInsertRowid));
+      const inserted = await db.get(
+        'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?) RETURNING id',
+        [user.name, user.email, bcrypt.hashSync(user.password, SALT_ROUNDS), user.role],
+        exec
+      );
+      userIds.set(user.email, inserted.id);
     }
 
     const organizerId = userIds.get('organizer@college.edu');
     const eventIds = new Map();
     for (const event of DEMO_EVENTS) {
-      const created = Event.create({
-        organizer_id: organizerId,
-        title: event.title,
-        description: event.description,
-        category: event.category,
-        venue: event.venue,
-        starts_at: event.starts_at,
-        registration_deadline: event.registration_deadline,
-        capacity: event.capacity,
-      });
-      if (event.status === 'cancelled') Event.cancel(created.id);
-      eventIds.set(event.title, created.id);
+      const inserted = await db.get(
+        `INSERT INTO events
+           (organizer_id, title, description, category, venue, starts_at, registration_deadline, capacity, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         RETURNING id`,
+        [
+          organizerId,
+          event.title,
+          event.description,
+          event.category,
+          event.venue,
+          event.starts_at,
+          event.registration_deadline,
+          event.capacity,
+          event.status || 'published',
+        ],
+        exec
+      );
+      eventIds.set(event.title, inserted.id);
     }
 
     let registrationCount = 0;
     for (const group of DEMO_REGISTRATIONS) {
       const eventId = eventIds.get(group.event);
       for (const email of group.students) {
-        Registration.create(eventId, userIds.get(email));
+        await db.run(
+          "INSERT INTO registrations (event_id, student_id, status) VALUES (?, ?, 'confirmed')",
+          [eventId, userIds.get(email)],
+          exec
+        );
         registrationCount += 1;
       }
     }
@@ -150,8 +165,6 @@ function seed({ force = false } = {}) {
       registrations: registrationCount,
     };
   });
-
-  return run();
 }
 
 module.exports = { seed, DEMO_USERS, DEMO_EVENTS };
@@ -159,14 +172,21 @@ module.exports = { seed, DEMO_USERS, DEMO_EVENTS };
 // `npm run seed` / `npm run seed -- --force`
 if (require.main === module) {
   const force = process.argv.includes('--force');
-  const result = seed({ force });
-  if (!result.seeded) {
-    console.log(`[seed] Skipped: ${result.reason}`);
-  } else {
-    console.log(`[seed] Done: ${result.users} users, ${result.events} events, ${result.registrations} registrations.`);
-    console.log('[seed] Demo logins:');
-    for (const user of DEMO_USERS) {
-      console.log(`  ${user.email.padEnd(24)} ${user.password.padEnd(16)} ${user.role}`);
-    }
-  }
+  seed({ force })
+    .then((result) => {
+      if (!result.seeded) {
+        console.log(`[seed] Skipped: ${result.reason}`);
+        return;
+      }
+      console.log(`[seed] Done: ${result.users} users, ${result.events} events, ${result.registrations} registrations.`);
+      console.log('[seed] Demo logins:');
+      for (const user of DEMO_USERS) {
+        console.log(`  ${user.email.padEnd(24)} ${user.password.padEnd(16)} ${user.role}`);
+      }
+    })
+    .catch((error) => {
+      console.error('[seed] Failed:', error.message);
+      process.exitCode = 1;
+    })
+    .finally(() => db.close());
 }
